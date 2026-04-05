@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K-Map Logic Minimizer</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --text: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            padding: 2rem;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            background: var(--surface);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            width: 100%;
+            max-width: 800px;
+        }
+
+        h1 { font-size: 1.5rem; margin-bottom: 1.5rem; text-align: center; }
+
+        .form-group { margin-bottom: 1.5rem; }
+        .form-group label { display: block; font-weight: 600; margin-bottom: 0.5rem; }
+        
+        .row-flex { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+        
+        input[type="text"], select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus, select:focus { border-color: var(--primary); }
+        
+        .radio-group { display: flex; gap: 1rem; align-items: center; }
+        .radio-group label { margin: 0; font-weight: normal; display: flex; align-items: center; gap: 0.25rem; cursor: pointer;}
+
+        button {
+            width: 100%;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.875rem;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover { background-color: var(--primary-hover); }
+
+        .output-section {
+            margin-top: 2rem;
+            padding-top: 2rem;
+            border-top: 1px solid var(--border);
+            display: none;
+        }
+
+        .expression-box {
+            background: var(--bg);
+            padding: 1rem;
+            border-radius: 6px;
+            font-size: 1.25rem;
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 2rem;
+            letter-spacing: 1px;
+        }
+
+        .kmap-table {
+            border-collapse: collapse;
+            margin: 0 auto 2rem;
+            background: white;
+        }
+        
+        .kmap-table th, .kmap-table td {
+            border: 2px solid var(--border);
+            width: 60px;
+            height: 60px;
+            text-align: center;
+            vertical-align: middle;
+            font-size: 1.25rem;
+            font-weight: 600;
+            position: relative;
+        }
+
+        .kmap-table th { background: var(--bg); font-weight: 700; font-size: 1rem;}
+        .kmap-table .header-row th { border-bottom: 4px solid var(--border); }
+        .kmap-table .header-col th { border-right: 4px solid var(--border); }
+
+        .cell-index {
+            position: absolute;
+            top: 2px;
+            left: 4px;
+            font-size: 0.65rem;
+            color: var(--text-muted);
+            font-weight: normal;
+        }
+
+        .group-dots {
+            position: absolute;
+            bottom: 4px;
+            right: 4px;
+            display: flex;
+            gap: 3px;
+        }
+
+        .group-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+        }
+
+        .legend {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            background: var(--bg);
+            padding: 1rem;
+            border-radius: 6px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-weight: 600;
+        }
+
+        .error { color: #ef4444; text-align: center; margin-top: 1rem; display: none; font-weight: 500; }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>K-Map Minimizer Tool</h1>
+    
+    <div class="row-flex" style="margin-bottom: 1.5rem;">
+        <div class="form-group" style="flex: 1; margin: 0;">
+            <label>Mode</label>
+            <div class="radio-group">
+                <label><input type="radio" name="mode" value="SOP" checked> SOP (Minterms)</label>
+                <label><input type="radio" name="mode" value="POS"> POS (Maxterms)</label>
+            </div>
+        </div>
+        <div class="form-group" style="flex: 1; margin: 0;">
+            <label>Variables</label>
+            <select id="vars">
+                <option value="2">2 Variables (A, B)</option>
+                <option value="3">3 Variables (A, B, C)</option>
+                <option value="4" selected>4 Variables (A, B, C, D)</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label id="term-label">Minterms (comma separated, e.g., 0,1,2,5)</label>
+        <input type="text" id="terms" placeholder="e.g., 0, 2, 4, 6">
+    </div>
+
+    <div class="form-group">
+        <label>Don't Cares (comma separated, optional)</label>
+        <input type="text" id="dontcares" placeholder="e.g., 10, 11, 12">
+    </div>
+
+    <button onclick="solve()">Generate K-Map</button>
+    <div class="error" id="error-msg"></div>
+
+    <div class="output-section" id="output">
+        <div class="expression-box" id="expression"></div>
+        <div id="kmap-container" style="overflow-x: auto;"></div>
+        <div class="legend" id="legend"></div>
+    </div>
+</div>
+
+<script>
+    const COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+
+    document.querySelectorAll('input[name="mode"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+            document.getElementById('term-label').innerText = e.target.value === 'SOP' 
+                ? 'Minterms (comma separated, e.g., 0,1,2,5)' 
+                : 'Maxterms (comma separated, e.g., 0,1,2,5)';
+        });
+    });
+
+    function parseInput(val, maxVal) {
+        if (!val.trim()) return [];
+        let nums = val.split(',').map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n));
+        nums = [...new Set(nums)]; // remove duplicates
+        if (nums.some(n => n < 0 || n > maxVal)) throw new Error(`Values must be between 0 and ${maxVal}`);
+        return nums;
+    }
+
+    function solve() {
+        const errDiv = document.getElementById('error-msg');
+        errDiv.style.display = 'none';
+        
+        try {
+            const mode = document.querySelector('input[name="mode"]:checked').value;
+            const vars = parseInt(document.getElementById('vars').value);
+            const isSOP = mode === 'SOP';
+            const maxVal = Math.pow(2, vars) - 1;
+
+            const terms = parseInput(document.getElementById('terms').value, maxVal);
+            const dontcares = parseInput(document.getElementById('dontcares').value, maxVal);
+
+            // Check for overlaps
+            if (terms.some(t => dontcares.includes(t))) {
+                throw new Error("A term cannot be both an active term and a don't care.");
+            }
+
+            // Quine-McCluskey minimization
+            const pis = minimize(terms, dontcares, vars);
+            
+            renderOutput(terms, dontcares, pis, vars, isSOP);
+
+        } catch (e) {
+            errDiv.innerText = e.message;
+            errDiv.style.display = 'block';
+            document.getElementById('output').style.display = 'none';
+        }
+    }
+
+    // --- Quine-McCluskey Core Logic ---
+    function minimize(terms, dcares, numVars) {
+        if (terms.length === 0) return [];
+        
+        let allTerms = [...terms, ...dcares].map(m => m.toString(2).padStart(numVars, '0'));
+        let pis = getPIs(allTerms);
+        
+        // Build PI Chart (only for actual terms, not don't cares)
+        let chart = {};
+        terms.forEach(m => chart[m] = []);
+        pis.forEach((pi, idx) => {
+            let regex = new RegExp("^" + pi.replace(/-/g, ".") + "$");
+            terms.forEach(m => {
+                let bin = m.toString(2).padStart(numVars, '0');
+                if (regex.test(bin)) chart[m].push(idx);
+            });
+        });
+
+        // Find Essential Prime Implicants
+        let essential = [];
+        let covered = new Set();
+        for (let m in chart) {
+            if (chart[m].length === 1) {
+                let piIdx = chart[m][0];
+                if (!essential.includes(piIdx)) {
+                    essential.push(piIdx);
+                    let pi = pis[piIdx];
+                    let regex = new RegExp("^" + pi.replace(/-/g, ".") + "$");
+                    terms.forEach(tm => {
+                        if (regex.test(tm.toString(2).padStart(numVars, '0'))) covered.add(tm);
+                    });
+                }
+            }
+        }
+
+        // Greedy approach for remaining terms
+        let remaining = terms.filter(m => !covered.has(m));
+        let selectedPIs = [...essential];
+        
+        while (remaining.length > 0) {
+            let bestPI = -1;
+            let bestCover = [];
+            pis.forEach((pi, idx) => {
+                if (selectedPIs.includes(idx)) return;
+                let regex = new RegExp("^" + pi.replace(/-/g, ".") + "$");
+                let cov = remaining.filter(m => regex.test(m.toString(2).padStart(numVars, '0')));
+                if (cov.length > bestCover.length) {
+                    bestPI = idx;
+                    bestCover = cov;
+                }
+            });
+            if (bestPI === -1) break;
+            selectedPIs.push(bestPI);
+            bestCover.forEach(m => covered.add(m));
+            remaining = remaining.filter(m => !covered.has(m));
+        }
+
+        return selectedPIs.map(idx => pis[idx]);
+    }
+
+    function getPIs(terms) {
+        let currentLevel = [...new Set(terms)];
+        let pis = [];
+
+        while (currentLevel.length > 0) {
+            let nextLevel = new Set();
+            let hasMerged = new Array(currentLevel.length).fill(false);
+
+            for (let i = 0; i < currentLevel.length; i++) {
+                for (let j = i + 1; j < currentLevel.length; j++) {
+                    let t1 = currentLevel[i];
+                    let t2 = currentLevel[j];
+                    let diffIdx = -1;
+                    let diffCount = 0;
+                    for (let k = 0; k < t1.length; k++) {
+                        if (t1[k] !== t2[k]) {
+                            diffCount++;
+                            diffIdx = k;
+                        }
+                    }
+                    if (diffCount === 1) {
+                        let mergedTerm = t1.substring(0, diffIdx) + '-' + t1.substring(diffIdx + 1);
+                        nextLevel.add(mergedTerm);
+                        hasMerged[i] = true;
+                        hasMerged[j] = true;
+                    }
+                }
+            }
+
+            for (let i = 0; i < currentLevel.length; i++) {
+                if (!hasMerged[i]) pis.push(currentLevel[i]);
+            }
+            currentLevel = Array.from(nextLevel);
+        }
+        return [...new Set(pis)];
+    }
+
+    function formatTerm(pi, isSOP, vars) {
+        let varNames = ['A', 'B', 'C', 'D'].slice(0, vars);
+        if (pi.indexOf('0') === -1 && pi.indexOf('1') === -1) return isSOP ? "1" : "0";
+        
+        let parts = [];
+        for (let i = 0; i < vars; i++) {
+            if (pi[i] === '-') continue;
+            if (isSOP) {
+                parts.push(pi[i] === '1' ? varNames[i] : varNames[i] + "'");
+            } else {
+                parts.push(pi[i] === '0' ? varNames[i] : varNames[i] + "'");
+            }
+        }
+        return isSOP ? parts.join('') : "(" + parts.join(' + ') + ")";
+    }
+
+    function formatExpression(pis, isSOP, vars) {
+        if (pis.length === 0) return isSOP ? "F = 0" : "F = 1";
+        if (pis[0].indexOf('0') === -1 && pis[0].indexOf('1') === -1) return isSOP ? "F = 1" : "F = 0";
+
+        let terms = pis.map(pi => formatTerm(pi, isSOP, vars));
+        return "F = " + (isSOP ? terms.join(' + ') : terms.join(' · '));
+    }
+
+    // --- UI Generation ---
+    function renderOutput(terms, dontcares, pis, vars, isSOP) {
+        document.getElementById('output').style.display = 'block';
+        document.getElementById('expression').innerText = formatExpression(pis, isSOP, vars);
+
+        // Grid setups mapping (MSB to LSB matching User Rules)
+        const layouts = {
+            2: { rows: ['0', '1'], cols: ['0', '1'], rowLabel: 'B', colLabel: 'A' },
+            3: { rows: ['0', '1'], cols: ['00', '01', '11', '10'], rowLabel: 'C', colLabel: 'AB' },
+            4: { rows: ['00', '01', '11', '10'], cols: ['00', '01', '11', '10'], rowLabel: 'CD', colLabel: 'AB' }
+        };
+        const L = layouts[vars];
+        
+        // Build Table
+        let html = `<table class="kmap-table">`;
+        html += `<tr class="header-row">`;
+        html += `<th class="header-col" style="background:none; border:none;">
+                    <div style="border-bottom: 1px solid #e2e8f0; width: 150%; transform: rotate(45deg); transform-origin: top left;"></div>
+                    <span style="position:absolute; top:5px; right:5px;">${L.colLabel}</span>
+                    <span style="position:absolute; bottom:5px; left:5px;">${L.rowLabel}</span>
+                 </th>`;
+        
+        L.cols.forEach(c => html += `<th>${c}</th>`);
+        html += `</tr>`;
+
+        for (let r = 0; r < L.rows.length; r++) {
+            html += `<tr><th class="header-col">${L.rows[r]}</th>`;
+            for (let c = 0; c < L.cols.length; c++) {
+                let binStr = L.cols[c] + L.rows[r]; // Combines Col + Row (MSB -> LSB)
+                let cellVal = parseInt(binStr, 2);
+                
+                let displayChar = isSOP ? '0' : '1';
+                if (terms.includes(cellVal)) displayChar = isSOP ? '1' : '0';
+                if (dontcares.includes(cellVal)) displayChar = 'X';
+
+                // Find which PIs cover this cell
+                let coveringColors = [];
+                if (displayChar !== (isSOP ? '0' : '1')) {
+                    pis.forEach((pi, idx) => {
+                        let regex = new RegExp("^" + pi.replace(/-/g, ".") + "$");
+                        if (regex.test(binStr)) coveringColors.push(COLORS[idx % COLORS.length]);
+                    });
+                }
+
+                let dotsHtml = coveringColors.map(color => `<div class="group-dot" style="background-color: ${color};"></div>`).join('');
+
+                html += `<td>
+                            <span class="cell-index">${cellVal}</span>
+                            <span>${displayChar}</span>
+                            <div class="group-dots">${dotsHtml}</div>
+                         </td>`;
+            }
+            html += `</tr>`;
+        }
+        html += `</table>`;
+        document.getElementById('kmap-container').innerHTML = html;
+
+        // Build Legend
+        let legendHtml = '<h3>Groupings</h3>';
+        if (pis.length === 0) {
+             legendHtml += '<div class="legend-item" style="color:var(--text-muted)">No groups found.</div>';
+        } else if (pis[0].indexOf('0') === -1 && pis[0].indexOf('1') === -1) {
+             legendHtml += '<div class="legend-item" style="color:var(--text-muted)">Whole map covered.</div>';
+        } else {
+            pis.forEach((pi, idx) => {
+                let color = COLORS[idx % COLORS.length];
+                let termStr = formatTerm(pi, isSOP, vars);
+                legendHtml += `
+                    <div class="legend-item">
+                        <div class="group-dot" style="background-color: ${color};"></div>
+                        <span>${termStr}</span>
+                    </div>
+                `;
+            });
+        }
+        document.getElementById('legend').innerHTML = legendHtml;
+    }
+</script>
+
+</body>
+</html>
